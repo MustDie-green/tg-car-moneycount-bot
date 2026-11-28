@@ -1,7 +1,8 @@
 FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app/src
 
 WORKDIR /app
 
@@ -9,10 +10,10 @@ WORKDIR /app
 COPY pyproject.toml .
 RUN mkdir -p src/carbot && touch src/carbot/__init__.py \
     && pip install --no-cache-dir . \
+    && pip uninstall -y carbot \
     && rm -rf src
 
 COPY . .
-RUN pip install --no-cache-dir --no-deps .
 
 # Шрифты лежат в репозитории. Если их нет — картинки не нарисуются,
 # и узнать об этом лучше при сборке, а не в рантайме.

@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Телеграм-бот для учёта трат на автомобили в чате друзей"
 requires-python = ">=3.11"
 dependencies = [
-    "aiogram>=3.30",
-    "surrealdb>=2.0",
+    "aiogram>=3.30,<4",
+    "surrealdb==2.0.0",
     "pymorphy3>=2.0.4",
     "pymorphy3-dicts-ru",
     "rapidfuzz>=3.9",
