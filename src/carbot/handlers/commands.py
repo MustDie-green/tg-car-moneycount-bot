@@ -19,9 +19,9 @@ from aiogram.types import (
 from .. import garage, timeutil
 from ..avatars import fetch_avatars
 from ..formatting import money, with_plural
-from ..models import CATEGORY_EMOJI, CATEGORY_TITLE, MonthReport
-from ..render import render_month, render_personal
-from ..reporting import build_month_report, build_personal_report
+from ..models import CATEGORY_EMOJI, CATEGORY_TITLE, MonthReport, YearReport
+from ..render import render_month, render_personal, render_year
+from ..reporting import build_month_report, build_personal_report, build_year_report
 from ..services import Context
 from .expenses import display_name
 
@@ -59,6 +59,7 @@ HELP = """<b>Автобухгалтерия</b> — считаю, кто ско�
 <b>Команды</b>
 /top — картинка с итогами текущего месяца
 /top 06.2026 — итоги конкретного месяца
+/year — картинка с итогами года (или /year 2025)
 /me — личная карточка со статистикой и расходом топлива
 /undo — удалить последнюю свою трату
 /car Camry — сказать, на какую машину идут траты
@@ -94,6 +95,25 @@ async def cmd_top(message: Message, command: CommandObject, ctx: Context) -> Non
         )
     except Exception:
         log.exception("не смог нарисовать итоги %s-%02d для чата %s", year, month, message.chat.id)
+        await message.reply("Картинка не нарисовалась. Загляни в логи.")
+    finally:
+        await _quiet_delete(ctx, message.chat.id, notice.message_id)
+
+
+@router.message(Command("year", "год", "итогигода"))
+async def cmd_year(message: Message, command: CommandObject, ctx: Context) -> None:
+    if not ctx.allows(message.chat.id):
+        return
+    year = _requested_year(command.args, ctx)
+    notice = await message.answer("Рисую итоги года…")
+    try:
+        report, png = await build_year_image(ctx, message.chat.id, year)
+        await message.answer_photo(
+            BufferedInputFile(png, filename=f"year-{year}.png"),
+            caption=year_caption(report, ctx),
+        )
+    except Exception:
+        log.exception("не смог нарисовать итоги %s года для чата %s", year, message.chat.id)
         await message.reply("Картинка не нарисовалась. Загляни в логи.")
     finally:
         await _quiet_delete(ctx, message.chat.id, notice.message_id)
@@ -140,6 +160,40 @@ async def build_month_image(
         report, ctx.fonts, tz_name=ctx.settings.timezone, currency=ctx.settings.currency
     )
     return report, await ctx.render_png(markup)
+
+
+async def build_year_image(
+    ctx: Context, chat_id: int, year: int
+) -> tuple[YearReport, bytes]:
+    report = await build_year_report(ctx.repo, chat_id, year, ctx.settings.timezone)
+    if ctx.settings.avatars_enabled and report.people:
+        avatars = await fetch_avatars(
+            ctx.bot, [person.tg_id for person in report.people], ctx.settings.cache_dir
+        )
+        for person in report.people:
+            person.avatar = avatars.get(person.tg_id)
+
+    markup = render_year(
+        report, ctx.fonts, tz_name=ctx.settings.timezone, currency=ctx.settings.currency
+    )
+    return report, await ctx.render_png(markup)
+
+
+def year_caption(report: YearReport, ctx: Context) -> str:
+    if not report.people:
+        return f"Итоги {report.year} года: тишина, никто ничего не потратил"
+    leader = report.people[0]
+    return (
+        f"🏆 Итоги {report.year} года: всего {money(report.total, ctx.settings.currency)}. "
+        f"Больше всех — {leader.name}, {money(leader.total, ctx.settings.currency)}."
+    )
+
+
+def _requested_year(args: str | None, ctx: Context) -> int:
+    current = timeutil.now(ctx.settings.timezone)
+    if not args:
+        return current.year
+    return timeutil.parse_year(args, ctx.settings.timezone) or current.year
 
 
 def month_caption(report: MonthReport, ctx: Context) -> str:

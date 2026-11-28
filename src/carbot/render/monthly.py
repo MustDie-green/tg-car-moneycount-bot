@@ -163,12 +163,17 @@ def _leaderboard(
     fonts: FontBook,
     y: float,
     currency: str,
+    *,
+    period_km_label: str = "за месяц",
 ) -> float:
     max_total = max((person.total for person in people), default=ZERO) or Decimal(1)
 
     for position, person in enumerate(people):
         top = y + position * (ROW_H + ROW_GAP)
-        _leaderboard_row(body, defs, person, position, top, max_total, fonts, currency)
+        _leaderboard_row(
+            body, defs, person, position, top, max_total, fonts, currency,
+            period_km_label=period_km_label,
+        )
 
     return y + len(people) * (ROW_H + ROW_GAP)
 
@@ -182,6 +187,8 @@ def _leaderboard_row(
     max_total: Decimal,
     fonts: FontBook,
     currency: str,
+    *,
+    period_km_label: str = "за месяц",
 ) -> None:
     right = theme.WIDTH - theme.PAD
     center_y = top + ROW_H / 2
@@ -210,11 +217,21 @@ def _leaderboard_row(
         )
     )
 
+    right_cursor = right - 26
     badge = _rank_badge(person, fonts)
     if badge:
         markup, badge_w = badge
+        right_cursor -= badge_w
         body.append(
-            svg.group(markup, transform=f"translate({svg.num(right - 26 - badge_w)},{svg.num(top + 54)})")
+            svg.group(markup, transform=f"translate({svg.num(right_cursor)},{svg.num(top + 54)})")
+        )
+
+    fuel_pill = _fuel_badge(person, fonts)
+    if fuel_pill:
+        fuel_markup, fuel_w = fuel_pill
+        right_cursor -= (8 if badge else 0) + fuel_w
+        body.append(
+            svg.group(fuel_markup, transform=f"translate({svg.num(right_cursor)},{svg.num(top + 54)})")
         )
 
     space = (right - 26 - amount_w - 28) - NAME_X
@@ -233,12 +250,13 @@ def _leaderboard_row(
         body.append(svg.group(chip_markup, transform=f"translate({svg.num(chip_x)},{svg.num(top + 16)})"))
         chip_x += chip_w + 8
 
-    meta = _person_meta(person)
+    meta = _person_meta(person, period_km_label=period_km_label)
     if meta:
+        meta_limit = max(right_cursor - 14 - NAME_X, 80)
         body.append(
             svg.text(
                 NAME_X, top + 60,
-                fonts.fit(meta, 15, right - 26 - NAME_X - amount_w - 20, 400),
+                fonts.fit(meta, 15, meta_limit, 400),
                 size=15, weight=400, fill=theme.MUTED,
             )
         )
@@ -246,7 +264,7 @@ def _leaderboard_row(
     _category_bar(body, defs, person, index, NAME_X, top + 76, max_total)
 
 
-def _person_meta(person: PersonMonth) -> str:
+def _person_meta(person: PersonMonth, *, period_km_label: str = "за месяц") -> str:
     """«RAV4 · ~124 300 км · 1 240 км за месяц · 12,4 ₽/км»."""
     parts: list[str] = []
     if person.car_title:
@@ -254,12 +272,30 @@ def _person_meta(person: PersonMonth) -> str:
     if person.odometer:
         parts.append(f"{person.odometer} км")
     if person.month_km:
-        parts.append(f"{person.month_km:,} км за месяц".replace(",", " "))
+        parts.append(f"{person.month_km:,} км {period_km_label}".replace(",", " "))
     if person.rub_per_km:
         price = decimal_str(person.rub_per_km, 1)
         # Пометка честности: цифра посчитана на слишком коротком окне
         parts.append(f"≈{price} ₽/км" if person.cost_low_data else f"{price} ₽/км")
     return " · ".join(parts)
+
+
+def _fuel_badge(person: PersonMonth, fonts: FontBook) -> tuple[str, float] | None:
+    """Компактная голубая пилюля с расходом: [⛽ 9,5 л/100]."""
+    if person.liters_per_100 is None:
+        return None
+    color = theme.CATEGORY_COLOR[Category.FUEL]
+    label = f"{decimal_str(person.liters_per_100)} л/100"
+    height = 24
+    icon_size = 13
+    text_w = fonts.width(label, 13, 700)
+    width = 10 + icon_size + 5 + text_w + 11
+    markup = (
+        svg.rect(0, 0, width, height, rx=height / 2, fill=color, opacity=0.14)
+        + icons.category_icon(Category.FUEL, 10, (height - icon_size) / 2, icon_size, color, width=1.8)
+        + svg.text(10 + icon_size + 5, height / 2 + 4.5, label, size=13, weight=700, fill=color)
+    )
+    return markup, width
 
 
 def _category_bar(
@@ -490,14 +526,20 @@ def _footer(body: list[str], fact: str, fonts: FontBook, y: float) -> float:
     return y + FOOTER_H
 
 
-def _empty_state(body: list[str], fonts: FontBook, y: float) -> float:
+def _empty_state(
+    body: list[str],
+    fonts: FontBook,
+    y: float,
+    *,
+    title: str = "В этом месяце никто ничего не потратил",
+) -> float:
     height = 120
     body.append(
         svg.rect(theme.PAD, y, theme.WIDTH - theme.PAD * 2, height, rx=22, fill=theme.CARD)
     )
     body.append(
         svg.text(
-            theme.WIDTH / 2, y + 56, "В этом месяце никто ничего не потратил",
+            theme.WIDTH / 2, y + 56, title,
             size=22, weight=700, fill=theme.TEXT, anchor="middle",
         )
     )

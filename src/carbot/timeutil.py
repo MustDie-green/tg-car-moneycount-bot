@@ -33,6 +33,14 @@ def month_range(year: int, month: int, tz_name: str) -> tuple[datetime, datetime
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
 
+def year_range(year: int, tz_name: str) -> tuple[datetime, datetime]:
+    """Границы года в UTC — для годовых итогов."""
+    zone = tz(tz_name)
+    start = datetime(year, 1, 1, tzinfo=zone)
+    end = datetime(year + 1, 1, 1, tzinfo=zone)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
+
 def prev_month(year: int, month: int) -> tuple[int, int]:
     return (year - 1, 12) if month == 1 else (year, month - 1)
 
@@ -62,6 +70,35 @@ def days_elapsed(year: int, month: int, tz_name: str) -> int:
     if (current.year, current.month) != (year, month):
         return days_in_month(year, month)
     return max(1, current.day)
+
+
+def days_in_year(year: int) -> int:
+    return (datetime(year + 1, 1, 1) - datetime(year, 1, 1)).days
+
+
+def days_elapsed_in_year(year: int, tz_name: str) -> int:
+    """Сколько дней года уже прошло — для годовых фактов."""
+    current = now(tz_name)
+    if current.year != year:
+        return days_in_year(year)
+    return max(1, (current.date() - datetime(year, 1, 1).date()).days + 1)
+
+
+def parse_year(text: str, tz_name: str) -> int | None:
+    """«2026», «26», «прошлый» → year."""
+    raw = text.strip().lower().replace("ё", "е")
+    if not raw:
+        return None
+    current = now(tz_name)
+    if raw.startswith("прошл"):
+        return current.year - 1
+    if raw.isdigit():
+        value = int(raw)
+        if value < 100:
+            value += 2000
+        if 2000 <= value <= 2100:
+            return value
+    return None
 
 
 def parse_month(text: str, tz_name: str) -> tuple[int, int] | None:
@@ -104,7 +141,7 @@ def shift_to_utc(value: datetime) -> datetime:
 
 
 __all__ = [
-    "tz", "now", "month_range", "prev_month", "add_months", "month_title",
-    "format_date", "days_in_month", "days_elapsed", "parse_month",
-    "shift_to_utc", "timedelta",
+    "tz", "now", "month_range", "year_range", "prev_month", "add_months", "month_title",
+    "format_date", "days_in_month", "days_elapsed", "days_in_year", "days_elapsed_in_year",
+    "parse_month", "parse_year", "shift_to_utc", "timedelta",
 ]

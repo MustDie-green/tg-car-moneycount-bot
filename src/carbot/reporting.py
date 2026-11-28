@@ -12,7 +12,7 @@ from .cost import CostPerKm
 from .forecast import month_forecast, year_pace
 from .db import Repo
 from .formatting import decimal_str, money, plural, with_plural
-from .models import Category, Expense, MonthReport, PersonMonth, ServiceHint
+from .models import Category, Expense, MonthReport, PersonMonth, ServiceHint, YearReport
 from .service import ServiceDue
 from .titles import assign_titles
 
@@ -554,6 +554,20 @@ _FACT_BUILDERS = (
 )
 
 
+_YEAR_FACT_BUILDERS = (
+    _fact_leader_share,
+    _fact_fuel_share,
+    _fact_washes,
+    _fact_liters,
+    _fact_distance,
+    _fact_shawarma,
+    _fact_oil_changes,
+    _fact_tires,
+    _fact_per_day,
+    _fact_category_ratio,
+)
+
+
 def _fun_fact(
     expenses: list[Expense],
     people: list[PersonMonth],
@@ -564,6 +578,8 @@ def _fun_fact(
     chat_id: int,
     days: int,
     tz_name: str,
+    *,
+    builders: tuple = _FACT_BUILDERS,
 ) -> str | None:
     if not expenses:
         return None
@@ -579,7 +595,7 @@ def _fun_fact(
         tz_name=tz_name,
         fuel=fuel_stats(expenses),
     )
-    facts = [text for builder in _FACT_BUILDERS if (text := builder(context))]
+    facts = [text for builder in builders if (text := builder(context))]
     if not facts:
         return None
 
@@ -706,6 +722,107 @@ def month_delta_text(total: Decimal, previous: Decimal) -> str | None:
         return "как в прошлом месяце"
     sign = "+" if change > 0 else "−"
     return f"{sign}{abs(change):.0f}% к прошлому месяцу"
+
+
+def year_delta_text(total: Decimal, previous: Decimal, prev_year: int) -> str | None:
+    """«+18% к 2025 году» — или None, если сравнивать не с чем."""
+    if previous <= 0:
+        return None
+    change = (total - previous) / previous * 100
+    if abs(change) < 1:
+        return f"как в {prev_year} году"
+    sign = "+" if change > 0 else "−"
+    return f"{sign}{abs(change):.0f}% к {prev_year} году"
+
+
+async def build_year_report(
+    repo: Repo,
+    chat_id: int,
+    year: int,
+    tz_name: str,
+    *,
+    avatars: dict[int, bytes] | None = None,
+) -> YearReport:
+    """Общий топ за год: график по месяцам, лидеры, звания и самые крупные траты."""
+    start, end = timeutil.year_range(year, tz_name)
+    expenses = await repo.expenses_between(chat_id, start, end)
+
+    prev_start, prev_end = timeutil.year_range(year - 1, tz_name)
+    prev_rows = await repo.totals_by_person(chat_id, prev_start, prev_end)
+
+    people = _people_from_expenses(expenses, tz_name)
+    _apply_ranks(people)
+    _apply_previous_ranks(people, prev_rows)
+
+    names = await repo.person_names(chat_id)
+    for person in people:
+        person.name = names.get(person.tg_id, person.name)
+        if avatars:
+            person.avatar = avatars.get(person.tg_id)
+
+    top_expenses = sorted(expenses, key=lambda e: e.amount, reverse=True)[:3]
+
+    by_category: dict[Category, Decimal] = defaultdict(lambda: ZERO)
+    by_month: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    for expense in expenses:
+        by_category[expense.category] += expense.amount
+        local_month = spent_at_of(expense, tz_name).month
+        by_month[local_month] += expense.amount
+
+    monthly_totals = [(m, by_month.get(m, ZERO)) for m in range(1, 13)]
+    total = sum((e.amount for e in expenses), ZERO)
+    prev_total = sum((row["total"] for row in prev_rows), ZERO)
+
+    garages = await garage.load_all(
+        repo, chat_id, start=start, end=end, now=timeutil.now(tz_name)
+    )
+    for person in people:
+        found = garages.get(person.tg_id)
+        if found is None:
+            continue
+        person.car_title = found.title
+        person.odometer = found.odometer_text
+        person.month_km = found.month_km
+        if found.cost:
+            person.rub_per_km = found.cost.total
+            person.cost_low_data = found.cost.low_data
+
+    for person in people:
+        fuel = fuel_stats(await repo.fuel_series(chat_id, person.tg_id))
+        person.liters_per_100 = fuel.liters_per_100 if fuel else None
+
+    swan = _black_swan(top_expenses, expenses)
+    assign_titles(
+        people,
+        swan,
+        swan_is_tuning=swan is not None and top_expenses[0].category == Category.TUNING,
+    )
+
+    driven = [g.month_km for g in garages.values() if g.month_km]
+
+    return YearReport(
+        chat_id=chat_id,
+        year=year,
+        people=people,
+        top_expenses=top_expenses,
+        total=total,
+        prev_total=prev_total,
+        by_category=dict(by_category),
+        monthly_totals=monthly_totals,
+        fun_fact=_fun_fact(
+            expenses,
+            people,
+            total,
+            by_category,
+            year,
+            0,
+            chat_id,
+            timeutil.days_elapsed_in_year(year, tz_name),
+            tz_name,
+            builders=_YEAR_FACT_BUILDERS,
+        ),
+        total_km=sum(driven) if driven else None,
+    )
 
 
 def spent_at_of(expense: Expense, tz_name: str) -> datetime:

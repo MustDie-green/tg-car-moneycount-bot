@@ -188,3 +188,17 @@ class MonthReport:
     # Сводка по парку: кому скоро на сервис
     service_soon: list[ServiceHint] = field(default_factory=list)
     total_km: int | None = None
+
+
+@dataclass(slots=True)
+class YearReport:
+    chat_id: int
+    year: int
+    people: list[PersonMonth]
+    top_expenses: list[Expense]
+    total: Decimal
+    prev_total: Decimal
+    by_category: dict[Category, Decimal]
+    monthly_totals: list[tuple[int, Decimal]] = field(default_factory=list)
+    fun_fact: str | None = None
+    total_km: int | None = None

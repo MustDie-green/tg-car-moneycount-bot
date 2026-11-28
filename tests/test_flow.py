@@ -10,8 +10,13 @@ from carbot.db import Database, Repo, detection_from_json
 from carbot.handlers.expenses import build_question
 from carbot.models import Category
 from carbot.parsing import parse_message
-from carbot.render import load_fonts, render_month, render_personal, to_png
-from carbot.reporting import build_month_report, build_personal_report, fuel_stats
+from carbot.render import load_fonts, render_month, render_personal, render_year, to_png
+from carbot.reporting import (
+    build_month_report,
+    build_personal_report,
+    build_year_report,
+    fuel_stats,
+)
 from carbot.titles import assign_titles
 
 CHAT = -1001234567890
@@ -167,6 +172,54 @@ async def test_month_report_survives_empty_month(repo, fonts):
     assert report.total == Decimal(0)
     png = to_png(render_month(report, fonts, tz_name=TZ), fonts.files)
     assert png.startswith(PNG_MAGIC)
+
+
+async def test_month_report_renders_fuel_consumption_badge(repo, fonts):
+    now = datetime.now(timezone.utc).replace(day=15, hour=12)
+    await confirm(repo, text="заправка 40л 2800р пробег 120000", author_id=ANTON, name="Антон", message_id=250, when=now)
+    await confirm(repo, text="заправка 38л 2700р пробег 120500", author_id=ANTON, name="Антон", message_id=251, when=now)
+
+    report = await build_month_report(repo, CHAT, now.year, now.month, TZ)
+    assert report.people[0].liters_per_100 == Decimal("7.6")
+    svg_markup = render_month(report, fonts, tz_name=TZ)
+    assert "7,6 л/100" in svg_markup
+    assert to_png(svg_markup, fonts.files).startswith(PNG_MAGIC)
+
+
+async def test_year_report_ranks_chart_and_image(repo, fonts):
+    await confirm(
+        repo, text="бенз 10000р", author_id=VALERA, name="Валера",
+        message_id=260, when=datetime(2025, 6, 10, 12, tzinfo=timezone.utc),
+    )
+    await confirm(
+        repo, text="ремонт 40000р", author_id=ANTON, name="Антон",
+        message_id=261, when=datetime(2026, 2, 10, 12, tzinfo=timezone.utc),
+    )
+    await confirm(
+        repo, text="бенз 5000р", author_id=VALERA, name="Валера",
+        message_id=262, when=datetime(2026, 7, 15, 12, tzinfo=timezone.utc),
+    )
+
+    report = await build_year_report(repo, CHAT, 2026, TZ)
+    assert report.year == 2026
+    assert report.total == Decimal(45000)
+    assert report.prev_total == Decimal(10000)
+    assert [p.name for p in report.people] == ["Антон", "Валера"]
+    assert dict(report.monthly_totals)[2] == Decimal(40000)
+    assert dict(report.monthly_totals)[7] == Decimal(5000)
+
+    svg_markup = render_year(report, fonts, tz_name=TZ)
+    assert "ИТОГИ 2026" in svg_markup
+    png = to_png(svg_markup, fonts.files)
+    assert png.startswith(PNG_MAGIC)
+    assert len(png) > 20_000
+
+
+async def test_year_report_survives_empty_year(repo, fonts):
+    report = await build_year_report(repo, CHAT, 2019, TZ)
+    assert report.people == []
+    assert report.total == Decimal(0)
+    assert to_png(render_year(report, fonts, tz_name=TZ), fonts.files).startswith(PNG_MAGIC)
 
 
 async def test_personal_report_and_image(repo, fonts):
