@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..models import Category
 
 WIDTH = 1000
-PAD = 44
+PAD = 36
 
 # --- Цвета -------------------------------------------------------------------
 

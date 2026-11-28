@@ -159,7 +159,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 - Новая позиция ТО или триггеры ТО → `service.py` (`CATALOG`, `_KIND_PREFIXES`, `detect_kinds`) + `tests/test_service_flow.py`.
 - Новое поле/таблица в БД → `db/schema.surql` + методы в `db/repo.py` + (если нужны правки старых данных) идемпотентная миграция в `db/migrations.py` + `tests/test_db.py`.
 - Новое звание / факт / метрика → `titles.py` / `reporting.py` / `cost.py` / `forecast.py` + `tests/test_titles.py` / `tests/test_facts.py` / `tests/test_forecast.py`.
-- Правки дизайна картинок → `render/monthly.py`, `render/personal.py`, `render/blocks.py`, `render/theme.py` + проверка через `scripts/preview.py`.
+- Правки дизайна картинок → [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) + `render/monthly.py`, `render/yearly.py`, `render/personal.py`, `render/blocks.py`, `render/theme.py` + проверка через `scripts/preview.py`.
 
 ### Деплой и прод-инфраструктура
 - Прод: `vpn-fr:/root/tg-car-moneycount-bot`, контейнер `tg-car-moneycount-bot` (доступ транзитом `ssh -J vpn-sub-proxy vpn-fr` с keepalive и ретраями).

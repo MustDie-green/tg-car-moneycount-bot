@@ -215,6 +215,30 @@ async def test_year_report_ranks_chart_and_image(repo, fonts):
     assert len(png) > 20_000
 
 
+async def test_year_report_fuel_uses_full_year_only(repo):
+    # 2025: 20 л/100 (не должно попасть в 2026)
+    await confirm(
+        repo, text="заправка 40л 3000р пробег 100000", author_id=ANTON, name="Антон",
+        message_id=270, when=datetime(2025, 11, 1, 12, tzinfo=timezone.utc),
+    )
+    await confirm(
+        repo, text="заправка 100л 7500р пробег 100500", author_id=ANTON, name="Антон",
+        message_id=271, when=datetime(2025, 12, 1, 12, tzinfo=timezone.utc),
+    )
+    # 2026: разнесено на 10 месяцев (>180 дней), 80 л на 1000 км = 8.0 л/100
+    await confirm(
+        repo, text="заправка 40л 3000р пробег 101000", author_id=ANTON, name="Антон",
+        message_id=272, when=datetime(2026, 1, 15, 12, tzinfo=timezone.utc),
+    )
+    await confirm(
+        repo, text="заправка 80л 6000р пробег 102000", author_id=ANTON, name="Антон",
+        message_id=273, when=datetime(2026, 11, 15, 12, tzinfo=timezone.utc),
+    )
+
+    report = await build_year_report(repo, CHAT, 2026, TZ)
+    assert report.people[0].liters_per_100 == Decimal("8.0")
+
+
 async def test_year_report_survives_empty_year(repo, fonts):
     report = await build_year_report(repo, CHAT, 2019, TZ)
     assert report.people == []

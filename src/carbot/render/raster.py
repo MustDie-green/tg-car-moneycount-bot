@@ -10,7 +10,7 @@ import resvg_py
 log = logging.getLogger(__name__)
 
 
-def to_png(svg_markup: str, font_files: list[str], *, scale: float = 1.0) -> bytes:
+def to_png(svg_markup: str, font_files: list[str], *, scale: float = 2.0) -> bytes:
     """Растеризует разметку. Системные шрифты отключены — рендер одинаков везде."""
     raw = resvg_py.svg_to_bytes(
         svg_string=svg_markup,

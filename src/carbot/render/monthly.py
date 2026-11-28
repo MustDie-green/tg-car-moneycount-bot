@@ -6,7 +6,7 @@ import base64
 from decimal import Decimal
 
 from .. import timeutil
-from ..formatting import decimal_str, money, with_plural
+from ..formatting import decimal_str, money, money_short, with_plural
 from ..models import (
     Category,
     CATEGORY_TITLE,
@@ -24,8 +24,8 @@ ZERO = Decimal(0)
 HEADER_H = 208
 PILL_H = 88
 PILL_GAP = 16
-# Строка участника выросла: под именем теперь машина, пробег и цена километра
-ROW_H = 108
+# Строка участника: под именем машина, пробег и цена километра, ниже полоса с суммами
+ROW_H = 122
 ROW_GAP = 12
 SERVICE_ROW_H = 58
 CHIP_GAP = 12
@@ -255,13 +255,13 @@ def _leaderboard_row(
         meta_limit = max(right_cursor - 14 - NAME_X, 80)
         body.append(
             svg.text(
-                NAME_X, top + 60,
-                fonts.fit(meta, 15, meta_limit, 400),
-                size=15, weight=400, fill=theme.MUTED,
+                NAME_X, top + 62,
+                fonts.fit(meta, 17, meta_limit, 400),
+                size=17, weight=400, fill=theme.MUTED,
             )
         )
 
-    _category_bar(body, defs, person, index, NAME_X, top + 76, max_total)
+    _category_bar(body, defs, person, index, NAME_X, top + 80, max_total, fonts)
 
 
 def _person_meta(person: PersonMonth, *, period_km_label: str = "за месяц") -> str:
@@ -286,14 +286,14 @@ def _fuel_badge(person: PersonMonth, fonts: FontBook) -> tuple[str, float] | Non
         return None
     color = theme.CATEGORY_COLOR[Category.FUEL]
     label = f"{decimal_str(person.liters_per_100)} л/100"
-    height = 24
-    icon_size = 13
-    text_w = fonts.width(label, 13, 700)
-    width = 10 + icon_size + 5 + text_w + 11
+    height = 26
+    icon_size = 14
+    text_w = fonts.width(label, 14, 700)
+    width = 10 + icon_size + 5 + text_w + 12
     markup = (
         svg.rect(0, 0, width, height, rx=height / 2, fill=color, opacity=0.14)
         + icons.category_icon(Category.FUEL, 10, (height - icon_size) / 2, icon_size, color, width=1.8)
-        + svg.text(10 + icon_size + 5, height / 2 + 4.5, label, size=13, weight=700, fill=color)
+        + svg.text(10 + icon_size + 5, height / 2 + 5, label, size=14, weight=700, fill=color)
     )
     return markup, width
 
@@ -306,28 +306,62 @@ def _category_bar(
     x: float,
     y: float,
     max_total: Decimal,
+    fonts: FontBook,
 ) -> None:
-    height = 11
-    width = float(BAR_MAX * (person.total / max_total)) if max_total else 0
-    width = max(width, 24)
+    """Сплошная полоса категорий с непрозрачной капсулой CARD + TEXT внутри.
 
-    body.append(svg.rect(x, y, BAR_MAX, height, rx=height / 2, fill=theme.CHART_BAR, opacity=0.5))
+    Используются строго токены theme.py (CATEGORY_COLOR, CARD, TEXT) без
+    полупрозрачных тёмных наложений поверх цветных заливок.
+    """
+    height = 24
+    pill_h = 18
+    gap = 2.5
+    width = float(BAR_MAX * (person.total / max_total)) if max_total else 0
+    width = max(width, 28)
+
+    body.append(svg.rect(x, y, BAR_MAX, height, rx=height / 2, fill=theme.CHART_BAR, opacity=0.45))
+
+    active = [
+        (category, amount)
+        for category in Category
+        if (amount := person.by_category.get(category, ZERO)) > 0
+    ]
+    if not active:
+        return
 
     clip_id = f"bar{index}"
     segments: list[str] = []
+    labels: list[str] = []
+    total_gap = gap * (len(active) - 1)
+    usable_w = max(width - total_gap, 16)
     offset = x
-    for category in Category:
-        amount = person.by_category.get(category, ZERO)
-        if amount <= 0:
-            continue
-        segment_w = width * float(amount / person.total) if person.total else 0
-        segments.append(
-            svg.rect(offset, y, segment_w + 0.5, height, fill=theme.CATEGORY_COLOR[category])
-        )
-        offset += segment_w
+
+    for position, (category, amount) in enumerate(active):
+        color = theme.CATEGORY_COLOR[category]
+        segment_w = usable_w * float(amount / person.total) if person.total else 0
+        if position > 0:
+            segments.append(svg.rect(offset - gap, y, gap, height, fill=theme.CARD))
+        segments.append(svg.rect(offset, y, segment_w, height, fill=color))
+
+        label = money_short(amount, "").strip()
+        text_w = fonts.width(label, 12, 700)
+        pill_w = text_w + 14
+        if segment_w >= pill_w + 8:
+            pill_x = offset + (segment_w - pill_w) / 2
+            pill_y = y + (height - pill_h) / 2
+            labels.append(svg.rect(pill_x, pill_y, pill_w, pill_h, rx=pill_h / 2, fill=theme.CHART_BAR))
+            labels.append(
+                svg.text(
+                    offset + segment_w / 2, y + height / 2 + 4.5,
+                    label, size=12, weight=700, fill=theme.TEXT, anchor="middle",
+                )
+            )
+        offset += segment_w + gap
 
     shape = svg.rect(x, y, width, height, rx=height / 2, fill="#fff")
     body.append(svg.clip(clip_id, shape, "".join(segments)))
+    if labels:
+        body.extend(labels)
 
 
 def _rank_badge(person: PersonMonth, fonts: FontBook) -> tuple[str, float] | None:
@@ -367,11 +401,11 @@ def _rank_badge(person: PersonMonth, fonts: FontBook) -> tuple[str, float] | Non
 
 
 def _title_chip(title: str, fonts: FontBook) -> tuple[str, float]:
-    height = 26
-    text_w = fonts.width(title, 13, 700)
+    height = 28
+    text_w = fonts.width(title, 14, 700)
     width = text_w + 26
     markup = svg.rect(0, 0, width, height, rx=height / 2, fill=theme.GOLD, opacity=0.14) + svg.text(
-        13, height / 2 + 4.5, title, size=13, weight=700, fill=theme.GOLD
+        13, height / 2 + 5, title, size=14, weight=700, fill=theme.GOLD
     )
     return markup, width
 

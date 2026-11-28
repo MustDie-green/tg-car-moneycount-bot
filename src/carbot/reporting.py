@@ -39,7 +39,9 @@ FUEL_WINDOW_DAYS = 180
 MIN_FUEL_DISTANCE = 300
 
 
-def fuel_stats(expenses: list[Expense]) -> FuelStats | None:
+def fuel_stats(
+    expenses: list[Expense], *, window_days: int | None = FUEL_WINDOW_DAYS
+) -> FuelStats | None:
     """Расход по всем заправкам между первым и последним надёжным замером.
 
     Метод полного бака по соседним заправкам не годится: заливают по 20–40
@@ -75,9 +77,12 @@ def fuel_stats(expenses: list[Expense]) -> FuelStats | None:
         return _price_only(fills)
 
     last = readings[-1]
-    horizon = last.at - timedelta(days=FUEL_WINDOW_DAYS)
-    recent = [r for r in readings if r.at >= horizon]
-    first = recent[0] if len(recent) >= 2 else readings[0]
+    if window_days is not None:
+        horizon = last.at - timedelta(days=window_days)
+        recent = [r for r in readings if r.at >= horizon]
+        first = recent[0] if len(recent) >= 2 else readings[0]
+    else:
+        first = readings[0]
 
     distance = last.km - first.km
     inside = fills[position[id(first)] + 1 : position[id(last)] + 1]
@@ -788,7 +793,11 @@ async def build_year_report(
             person.cost_low_data = found.cost.low_data
 
     for person in people:
-        fuel = fuel_stats(await repo.fuel_series(chat_id, person.tg_id))
+        year_fills = [
+            e for e in await repo.fuel_series(chat_id, person.tg_id)
+            if start <= e.spent_at < end
+        ]
+        fuel = fuel_stats(year_fills, window_days=None)
         person.liters_per_100 = fuel.liters_per_100 if fuel else None
 
     swan = _black_swan(top_expenses, expenses)
